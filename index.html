@@ -520,6 +520,18 @@
 
     shifts = sortShiftsNewestFirst(shifts);
 
+    function toLocalYMD(dt) {
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, "0");
+      const d = String(dt.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+
+    function parseLocalDate(dStr) {
+      const [y, m, d] = dStr.split("-").map(Number);
+      return new Date(y, m - 1, d, 12, 0, 0);
+    }
+
     const shiftDateEl = document.getElementById("shiftDate");
     const shiftJobEl = document.getElementById("shiftJob");
     const startHourEl = document.getElementById("startHour");
@@ -531,7 +543,7 @@
     const filterJobEl = document.getElementById("filterJob");
     const extraSettingsBoxEl = document.getElementById("extraSettingsBox");
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = toLocalYMD(new Date());
     shiftDateEl.value = today;
     newHolidayDateEl.value = today;
     monthSelectEl.value = today.slice(0, 7);
@@ -559,8 +571,7 @@
     }
 
     function dayIdx(dStr) {
-      const [y, m, d] = dStr.split("-").map(Number);
-      return new Date(y, m - 1, d).getDay(); // 0 = CN, 6 = T7
+      return parseLocalDate(dStr).getDay(); // 0 = CN, 6 = T7
     }
 
     function dayName(dStr) {
@@ -579,17 +590,16 @@
     }
 
     function mondayOf(dStr) {
-      const [y, m, d] = dStr.split("-").map(Number);
-      const dt = new Date(y, m - 1, d);
+      const dt = parseLocalDate(dStr);
       const diff = dt.getDay() === 0 ? -6 : 1 - dt.getDay();
       dt.setDate(dt.getDate() + diff);
-      return dt.toISOString().slice(0, 10);
+      return toLocalYMD(dt);
     }
 
     function addDays(dStr, n) {
-      const [y, m, d] = dStr.split("-").map(Number);
-      const dt = new Date(y, m - 1, d + n);
-      return dt.toISOString().slice(0, 10);
+      const dt = parseLocalDate(dStr);
+      dt.setDate(dt.getDate() + n);
+      return toLocalYMD(dt);
     }
 
     function fmtH(h) {
