@@ -98,6 +98,12 @@
       justify-content: space-between;
       gap: 8px;
     }
+    .sub-heading {
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: var(--ink);
+      margin: 12px 0 6px;
+    }
     .form-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -456,10 +462,26 @@
       </div>
     </div>
 
-    <!-- 3. TỔNG KẾT CUỐI TUẦN -->
+    <!-- 3. TỔNG KẾT CÁC TUẦN TRONG THÁNG & CHI TIẾT TỪNG TUẦN -->
     <div class="panel">
       <div class="panel-title">
-        <span>Tổng kết cuối tuần</span>
+        <span>Tổng kết tuần trong tháng</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Tuần (T2–CN)</th>
+              <th>Tổng giờ</th>
+              <th>Thành tiền</th>
+            </tr>
+          </thead>
+          <tbody id="monthWeeksBody"></tbody>
+        </table>
+      </div>
+
+      <div class="panel-title" style="margin-top:14px;">
+        <span>Chi tiết từng loại việc theo tuần</span>
         <div class="controls-inline">
           <select id="weekSelect"></select>
         </div>
@@ -675,13 +697,68 @@
       renderAll();
     }
 
+    // Lấy danh sách thứ Hai của các tuần có chạm vào tháng m
+    function getMondaysInMonth(mStr) {
+      const [y, m] = mStr.split("-").map(Number);
+      const firstDay = toLocalYMD(new Date(y, m - 1, 1, 12, 0, 0));
+      const lastDay = toLocalYMD(new Date(y, m, 0, 12, 0, 0));
+      const set = new Set();
+
+      let curMon = mondayOf(firstDay);
+      while (curMon <= lastDay) {
+        set.add(curMon);
+        curMon = addDays(curMon, 7);
+      }
+      shifts.forEach(s => {
+        if (s.date.startsWith(mStr)) set.add(mondayOf(s.date));
+      });
+      return Array.from(set).sort();
+    }
+
+    function renderMonthWeeks() {
+      const mStr = monthSelectEl.value;
+      const mons = getMondaysInMonth(mStr);
+
+      let sumH = 0, sumMoney = 0;
+      const html = mons.map((mon, idx) => {
+        const sun = addDays(mon, 6);
+        const weekDates = new Set(Array.from({ length: 7 }, (_, i) => addDays(mon, i)));
+        let wH = 0, wMoney = 0;
+        shifts.forEach(s => {
+          if (!JOBS.includes(s.job) || !weekDates.has(s.date)) return;
+          const eh = effectiveHours(s);
+          wH += eh;
+          wMoney += eh * (rates[s.job] || 0);
+        });
+        sumH += wH;
+        sumMoney += wMoney;
+        return `<tr>
+          <td><strong>Tuần ${idx + 1}</strong> <span class="muted">(${mon.slice(5)}–${sun.slice(5)})</span></td>
+          <td><strong>${fmtH(wH)}</strong></td>
+          <td>${fmtVND(wMoney)}</td>
+        </tr>`;
+      }).join("") + `<tr class="sum-row">
+        <td>Cộng các tuần</td>
+        <td>${fmtH(sumH)}</td>
+        <td>${fmtVND(sumMoney)}</td>
+      </tr>`;
+
+      document.getElementById("monthWeeksBody").innerHTML = html;
+    }
+
     function populateWeeks() {
-      const set = new Set([mondayOf(today)]);
-      shifts.forEach(s => set.add(mondayOf(s.date)));
-      const sorted = Array.from(set).sort((a, b) => b.localeCompare(a));
+      const mStr = monthSelectEl.value;
+      const monthMons = getMondaysInMonth(mStr);
+      const allSet = new Set([mondayOf(today), ...monthMons]);
+      shifts.forEach(s => allSet.add(mondayOf(s.date)));
+      const sorted = Array.from(allSet).sort((a, b) => b.localeCompare(a));
       const prev = weekSelectEl.value;
       weekSelectEl.innerHTML = sorted.map(m => `<option value="${m}">${m.slice(5)} – ${addDays(m, 6).slice(5)}</option>`).join("");
-      weekSelectEl.value = (prev && sorted.includes(prev)) ? prev : sorted[0];
+      if (monthMons.length && (!prev || !monthMons.includes(prev))) {
+        weekSelectEl.value = monthMons[monthMons.length - 1];
+      } else {
+        weekSelectEl.value = (prev && sorted.includes(prev)) ? prev : sorted[0];
+      }
     }
 
     function renderWeek() {
@@ -801,12 +878,19 @@
     });
 
     weekSelectEl.addEventListener("change", renderWeek);
-    monthSelectEl.addEventListener("change", () => { renderMonth(); renderLog(); });
+    monthSelectEl.addEventListener("change", () => {
+      populateWeeks();
+      renderMonthWeeks();
+      renderWeek();
+      renderMonth();
+      renderLog();
+    });
     filterJobEl.addEventListener("change", renderLog);
 
     function renderAll() {
       renderHolidays();
       populateWeeks();
+      renderMonthWeeks();
       renderWeek();
       renderMonth();
       renderLog();
