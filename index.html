@@ -98,12 +98,6 @@
       justify-content: space-between;
       gap: 8px;
     }
-    .sub-heading {
-      font-size: 0.84rem;
-      font-weight: 700;
-      color: var(--ink);
-      margin: 12px 0 6px;
-    }
     .form-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -467,11 +461,12 @@
       <div class="panel-title">
         <span>Tổng kết tuần trong tháng</span>
       </div>
+      <div class="muted" style="margin-bottom:8px;">Chỉ tính những ngày thuộc tháng đang chọn (kể cả tuần không đủ 7 ngày).</div>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>Tuần (T2–CN)</th>
+              <th>Tuần (ngày trong tháng)</th>
               <th>Tổng giờ</th>
               <th>Thành tiền</th>
             </tr>
@@ -697,48 +692,68 @@
       renderAll();
     }
 
-    // Lấy danh sách thứ Hai của các tuần có chạm vào tháng m
-    function getMondaysInMonth(mStr) {
+    // Trả về các tuần trong tháng mStr, mỗi tuần CHỈ gồm những ngày nằm trong tháng mStr
+    function getMonthWeekBuckets(mStr) {
       const [y, m] = mStr.split("-").map(Number);
       const firstDay = toLocalYMD(new Date(y, m - 1, 1, 12, 0, 0));
       const lastDay = toLocalYMD(new Date(y, m, 0, 12, 0, 0));
-      const set = new Set();
 
+      const buckets = [];
       let curMon = mondayOf(firstDay);
+      let weekNum = 1;
+
       while (curMon <= lastDay) {
-        set.add(curMon);
+        const datesInMonth = [];
+        for (let i = 0; i < 7; i++) {
+          const dStr = addDays(curMon, i);
+          if (dStr >= firstDay && dStr <= lastDay) {
+            datesInMonth.push(dStr);
+          }
+        }
+        if (datesInMonth.length > 0) {
+          buckets.push({
+            id: `${mStr}-W${weekNum}`,
+            label: `Tuần ${weekNum}`,
+            start: datesInMonth[0],
+            end: datesInMonth[datesInMonth.length - 1],
+            dayCount: datesInMonth.length,
+            dates: new Set(datesInMonth)
+          });
+          weekNum++;
+        }
         curMon = addDays(curMon, 7);
       }
-      shifts.forEach(s => {
-        if (s.date.startsWith(mStr)) set.add(mondayOf(s.date));
-      });
-      return Array.from(set).sort();
+      return buckets;
     }
 
     function renderMonthWeeks() {
       const mStr = monthSelectEl.value;
-      const mons = getMondaysInMonth(mStr);
+      const buckets = getMonthWeekBuckets(mStr);
 
       let sumH = 0, sumMoney = 0;
-      const html = mons.map((mon, idx) => {
-        const sun = addDays(mon, 6);
-        const weekDates = new Set(Array.from({ length: 7 }, (_, i) => addDays(mon, i)));
+      const html = buckets.map(b => {
         let wH = 0, wMoney = 0;
         shifts.forEach(s => {
-          if (!JOBS.includes(s.job) || !weekDates.has(s.date)) return;
+          if (!JOBS.includes(s.job) || !b.dates.has(s.date)) return;
           const eh = effectiveHours(s);
           wH += eh;
           wMoney += eh * (rates[s.job] || 0);
         });
         sumH += wH;
         sumMoney += wMoney;
+        const rangeText = b.start === b.end
+          ? b.start.slice(5)
+          : `${b.start.slice(5)}–${b.end.slice(5)}`;
         return `<tr>
-          <td><strong>Tuần ${idx + 1}</strong> <span class="muted">(${mon.slice(5)}–${sun.slice(5)})</span></td>
+          <td>
+            <strong>${b.label}</strong>
+            <span class="muted">(${rangeText}, ${b.dayCount} ngày)</span>
+          </td>
           <td><strong>${fmtH(wH)}</strong></td>
           <td>${fmtVND(wMoney)}</td>
         </tr>`;
       }).join("") + `<tr class="sum-row">
-        <td>Cộng các tuần</td>
+        <td>Cộng cả tháng</td>
         <td>${fmtH(sumH)}</td>
         <td>${fmtVND(sumMoney)}</td>
       </tr>`;
@@ -748,30 +763,44 @@
 
     function populateWeeks() {
       const mStr = monthSelectEl.value;
-      const monthMons = getMondaysInMonth(mStr);
-      const allSet = new Set([mondayOf(today), ...monthMons]);
-      shifts.forEach(s => allSet.add(mondayOf(s.date)));
-      const sorted = Array.from(allSet).sort((a, b) => b.localeCompare(a));
+      const buckets = getMonthWeekBuckets(mStr);
       const prev = weekSelectEl.value;
-      weekSelectEl.innerHTML = sorted.map(m => `<option value="${m}">${m.slice(5)} – ${addDays(m, 6).slice(5)}</option>`).join("");
-      if (monthMons.length && (!prev || !monthMons.includes(prev))) {
-        weekSelectEl.value = monthMons[monthMons.length - 1];
+
+      weekSelectEl.innerHTML = buckets.map(b => {
+        const rangeText = b.start === b.end ? b.start.slice(5) : `${b.start.slice(5)}–${b.end.slice(5)}`;
+        return `<option value="${b.id}">${b.label} (${rangeText})</option>`;
+      }).join("");
+
+      if (buckets.some(b => b.id === prev)) {
+        weekSelectEl.value = prev;
       } else {
-        weekSelectEl.value = (prev && sorted.includes(prev)) ? prev : sorted[0];
+        const todayBucket = buckets.find(b => b.dates.has(today));
+        weekSelectEl.value = todayBucket ? todayBucket.id : (buckets[0] ? buckets[0].id : "");
       }
     }
 
     function renderWeek() {
-      const mon = weekSelectEl.value;
-      const sun = addDays(mon, 6);
-      const dates = new Set(Array.from({ length: 7 }, (_, i) => addDays(mon, i)));
-      document.getElementById("weekDesc").textContent = `Từ Thứ Hai (${mon}) đến Chủ Nhật (${sun}).`;
+      const mStr = monthSelectEl.value;
+      const buckets = getMonthWeekBuckets(mStr);
+      const bucket = buckets.find(b => b.id === weekSelectEl.value) || buckets[0];
+
+      if (!bucket) {
+        document.getElementById("weekDesc").textContent = "";
+        document.getElementById("weekSummaryBody").innerHTML = "";
+        return;
+      }
+
+      const rangeText = bucket.start === bucket.end
+        ? bucket.start
+        : `${bucket.start} đến ${bucket.end}`;
+      document.getElementById("weekDesc").textContent =
+        `${bucket.label}: từ ${rangeText} (${bucket.dayCount} ngày trong tháng ${mStr}).`;
 
       const hoursByJob = {};
       JOBS.forEach(j => hoursByJob[j] = 0);
 
       shifts.forEach(s => {
-        if (!JOBS.includes(s.job) || !dates.has(s.date)) return;
+        if (!JOBS.includes(s.job) || !bucket.dates.has(s.date)) return;
         hoursByJob[s.job] += effectiveHours(s);
       });
 
@@ -789,7 +818,7 @@
       }).join("");
 
       html += `<tr class="sum-row">
-        <td>Tổng tuần</td>
+        <td>Tổng ${bucket.label.toLowerCase()}</td>
         <td>${fmtH(totalHours)}</td>
         <td>${fmtVND(totalMoney)}</td>
       </tr>`;
